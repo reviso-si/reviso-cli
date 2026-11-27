@@ -18,8 +18,8 @@ def _base_choice(args: argparse.Namespace) -> str:
             "--base-version-id and --force-latest are mutually exclusive")
     if not explicit and not force_latest:
         raise SystemExit(
-            "--base-version-id is required for this write; read the current "
-            "version with `reviso versions <document_id>` and pass it. Use "
+            "--base-version-id is required for this write. Use the base_version_id "
+            "from the `reviso packet` file whose document_content you reviewed. Use "
             "--force-latest only when last-writer-wins is intentional.")
     return explicit
 

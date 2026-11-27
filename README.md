@@ -33,12 +33,11 @@ reviso publish draft.md --title "Q3 launch plan" --json
 # prints document_id, version_id, workspace_id, and review_url
 
 reviso documents --json                 # find the document id
-reviso packet doc_abc123 --format json  # reviewer comments and version metadata
-reviso versions doc_abc123              # read the current version id
+reviso packet doc_abc123 --format json  # open the printed file and edit its document_content
 
 reviso update doc_abc123 revised.md \
   --description "Address reviewer feedback" \
-  --base-version-id ver_xyz
+  --base-version-id "$base_version_id"  # saved from that packet
 ```
 
 ## Browser login
@@ -60,13 +59,15 @@ The credential lock currently supports macOS and Linux.
 
 The base is the version you actually read. Without it, a write could silently
 discard a human's concurrent edit, so the CLI fails before contacting the server.
-The safe shape is two steps:
+Open the file printed by `packet`, save its `base_version_id`, and edit a copy
+of its `document_content`. Keep them together through submission.
 
 ```bash
-reviso versions <document_id>        # take the newest version_id
-reviso update <document_id> file --description "..." --base-version-id <ver_...>
+reviso packet <document_id> --format json
+reviso update <document_id> file --description "..." --base-version-id "$base_version_id"
+# For a rollback, first review the current body and save its base_version_id.
 reviso rollback <document_id> <target_version_id> \
-  --description "..." --base-version-id <ver_...>
+  --description "..." --base-version-id "$base_version_id"
 ```
 
 If a write is rejected as a conflict, re-read and re-apply your change on top of
