@@ -190,3 +190,18 @@ def test_mapping_fails_closed_without_server_review_url(tmp_path):
     source.write_text('draft')
     with pytest.raises(cli.ValidationError, match='canonical absolute review_url'):
         write_mapping({'document_id': 'doc_aaaaaaaaaaaa', 'version_id': 'v1'}, source)
+
+
+@pytest.mark.parametrize("state", [None, {"reauth_required": True}, {"expires_at": 1, "client_id": "cli"}])
+def test_status_and_workspace_login_hints_match_the_selected_server(monkeypatch, tmp_path, capsys, state):
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "dsh"))
+    monkeypatch.setenv("REVISO_SERVER", SERVER)
+    if state is not None:
+        credentials.save_login(SERVER, state)
+    cli.main(["auth", "status"])
+    status = capsys.readouterr().out
+    with pytest.raises(OAuthFailure) as error:
+        cli.main(["workspaces", "--json"])
+    for message in (status, str(error.value)):
+        assert "Reviso CLI needs its own login" in message
+        assert f"reviso auth login --server {SERVER}" in message.splitlines()

@@ -14,9 +14,7 @@ from .dsh_credentials import (
     dsh_token_expired,
     read_dsh_refs,
 )
-from .oauth_http import OAuthFailure, oauth_json, server_origin
-
-LOGIN_HINT = "Run reviso auth login --server https://reviso.work (or your configured server)."
+from .oauth_http import OAuthFailure, login_hint, oauth_json, server_origin
 
 
 def server_sources(legacy: dict, explicit: str = "") -> dict:
@@ -58,7 +56,10 @@ def dsh_token(server: str) -> str:
     token = refs.get(TOKEN_REF, "")
     if not token or dsh_token_expired(refs):
         return ""
-    paired = dsh_server() or DEFAULT_SERVER_URL
+    try:
+        paired = server_origin(refs.get(SERVER_REF) or DEFAULT_SERVER_URL)
+    except ValueError:
+        return ""
     return token if server.rstrip("/") == paired else ""
 
 
@@ -77,8 +78,7 @@ def _fail_expired_dsh(server: str) -> None:
     raise SystemExit(
         f"DSH host credential {dsh_credential_path()} holds an expired Reviso "
         f"token for {paired} ({EXPIRES_REF} {expired_at}, local time). "
-        "Reconnect the Reviso connection in DSH, or export "
-        "REVISO_AUTOMATION_KEY.")
+        f"Reconnect the Reviso connection in DSH. {login_hint(server)}")
 
 
 def access_token(server: str, legacy: dict) -> str:
@@ -94,12 +94,17 @@ def access_token(server: str, legacy: dict) -> str:
     with credential_lock():
         data = read_credentials()
         entry = data.get("servers", {}).get(server, {})
+        if entry.get("credential_source") == "dsh":
+            token = dsh_token(server)
+            if not token:
+                raise OAuthFailure("login_required", server=server)
+            return token
         if entry.get("reauth_required"):
-            raise OAuthFailure("login_required")
+            raise OAuthFailure("login_required", server=server)
         token = entry.get("access_token", "")
         if not entry.get("refresh_token"):
             if entry.get("expires_at") and time.time() >= entry["expires_at"]:
-                raise OAuthFailure("login_required")
+                raise OAuthFailure("login_required", server=server)
             return token
         if time.time() < entry.get("expires_at", 0) - 60:
             return token
@@ -112,6 +117,8 @@ def access_token(server: str, legacy: dict) -> str:
                 "grant_type": "refresh_token", "refresh_token": entry["refresh_token"],
                 "client_id": entry["client_id"], "resource": server + "/mcp"}, form=True)
         except OAuthFailure as exc:
+            if exc.oauth_code in {"invalid_grant", "invalid_client"}:
+                raise OAuthFailure(exc.oauth_code, server=server) from None
             if exc.oauth_code == "rate_limited":
                 entry.pop("reauth_required", None)
                 write_credentials(data)

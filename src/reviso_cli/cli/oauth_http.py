@@ -1,13 +1,21 @@
 """Bounded OAuth HTTP requests without redirects or credential-bearing errors."""
 import json
+import shlex
 import urllib.error
 import urllib.request
 from urllib.parse import urlencode, urlsplit
 
+def login_hint(server: str) -> str:
+    origin = shlex.quote(server_origin(server))
+    return ("Reviso CLI needs its own login. Approve access in your browser after running:\n"
+            f"reviso auth login --server {origin}")
+
+
 class OAuthFailure(SystemExit):
-    def __init__(self, code: str):
+    def __init__(self, code: str, *, server: str = ""):
         self.oauth_code = code
-        super().__init__(f"OAuth {code}. Run reviso auth login --server <your-server> to retry.")
+        hint = login_hint(server) if server else "Retry with reviso auth login."
+        super().__init__(f"OAuth {code}. {hint}")
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):

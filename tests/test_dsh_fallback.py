@@ -148,7 +148,7 @@ def test_expired_dsh_token_is_skipped_and_explained(tmp_path):
     expected = datetime.fromtimestamp(1e9).astimezone().isoformat(timespec="seconds")
     assert expected in message  # expiry as ISO local time
     assert "Reconnect the Reviso connection in DSH" in message
-    assert "REVISO_AUTOMATION_KEY" in message
+    assert "reviso auth login --server https://reviso.test" in message
 
 
 def test_future_dsh_expiry_still_falls_back(tmp_path):
@@ -211,3 +211,52 @@ def test_foreign_owned_dsh_file_is_ignored(tmp_path, monkeypatch):
     real = os.getuid()
     monkeypatch.setattr(os, "getuid", lambda: real + 1)
     assert read_dsh_refs() == {}
+
+
+def test_user_can_select_dsh_after_cli_requires_reauth(tmp_path, monkeypatch, capsys):
+    server = DSH_FILE["REVISO_DSH_SERVER"]
+    write_dsh_file(tmp_path / ".dsh", DSH_FILE)
+    credentials.save_login(server, {"reauth_required": True})
+    calls = []
+
+    def request(client, method, path, **kwargs):
+        calls.append((client.url, client._key, path))
+        return {}
+
+    monkeypatch.setattr(cli.RevisoClient, "_request", request)
+    cli.main(["auth", "status"])
+    assert f"reviso auth login --from-dsh --server {server}" in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="login_required"):
+        cli.main(["workspaces", "--json"])
+    cli.main(["auth", "login", "--from-dsh", "--server", server])
+    cli.main(["auth", "status"])
+    assert "DSH connection" in capsys.readouterr().out
+    assert credentials.read_credentials()["servers"][server] == {"credential_source": "dsh"}
+    rotated = {**DSH_FILE, "REVISO_DSH_TOKEN": "rotated-test-value"}
+    write_dsh_file(tmp_path / ".dsh", rotated)
+    cli.main(["workspaces", "--json"])
+    assert calls == [(server, DSH_FILE["REVISO_DSH_TOKEN"], "/api/agent-connection/self"),
+                     (server, rotated["REVISO_DSH_TOKEN"], "/api/workspaces")]
+
+
+def test_dsh_handoff_refuses_another_origin_and_preserves_cli_login(tmp_path):
+    server = "https://other.test"
+    write_dsh_file(tmp_path / ".dsh", DSH_FILE)
+    credentials.save_login(server, {"reauth_required": True})
+    with pytest.raises(SystemExit, match="No usable DSH connection"):
+        cli.main(["auth", "login", "--from-dsh", "--server", server])
+    assert credentials.read_credentials()["servers"][server] == {"reauth_required": True}
+
+
+def test_failed_dsh_confirmation_preserves_existing_login(tmp_path, monkeypatch):
+    server = DSH_FILE["REVISO_DSH_SERVER"]
+    write_dsh_file(tmp_path / ".dsh", DSH_FILE)
+    credentials.save_login(server, {"reauth_required": True})
+
+    def rejected(*args, **kwargs):
+        raise SystemExit("connection rejected")
+
+    monkeypatch.setattr(cli.RevisoClient, "_request", rejected)
+    with pytest.raises(SystemExit, match="connection rejected"):
+        cli.main(["auth", "login", "--from-dsh", "--server", server])
+    assert credentials.read_credentials()["servers"][server] == {"reauth_required": True}

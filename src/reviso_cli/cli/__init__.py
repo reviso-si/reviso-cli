@@ -179,6 +179,7 @@ def _add_basic(sub: argparse._SubParsersAction) -> None:
     auth.add_argument("action", nargs="?", default="login", choices=["login", "status", "logout"])
     auth.add_argument("--server")
     auth.add_argument("--key")
+    auth.add_argument("--from-dsh", action="store_true", help="Select the existing DSH connection for this server.")
     auth.add_argument("--no-browser", action="store_true", help="Print the login URL without opening a browser.")
     auth.set_defaults(func=cmd_auth)
     add_publish(sub, cmd_publish)

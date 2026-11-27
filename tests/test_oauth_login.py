@@ -99,7 +99,8 @@ def test_browser_login_exchanges_pkce_then_authenticates_commands(oauth_server, 
     assert 'test-access' not in output and 'test-refresh' not in output
     cli.main(['auth', 'logout'])
     monkeypatch.setenv('REVISO_SERVER', server.origin)
-    assert cli._client().workspaces()['authorization'] is None
+    with pytest.raises(SystemExit, match='Reviso CLI needs its own login'):
+        cli.main(['workspaces', '--json'])
 
 
 def callbacks(params):
