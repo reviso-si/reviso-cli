@@ -9,6 +9,7 @@ import json
 
 import reviso_cli.cli as cli
 from reviso_cli.scope import CreateScope
+from reviso_cli.cli.publish import _duplicate_title_warning
 
 
 class _Client:
@@ -28,13 +29,7 @@ def _run_publish(tmp_path, monkeypatch, *, result, argv_extra=()):
     client = _Client(result)
     monkeypatch.setattr(cli, '_client', lambda: client)
     monkeypatch.setattr(cli, '_workspace_scope', lambda *_: CreateScope('ws_test', '', 'argument'))
-    monkeypatch.setattr('reviso_cli.local.write_mapping', lambda *a, **k: {
-        'document_id': 'doc_1', 'url': 'https://reviso.work/d/1',
-        'base_server_version_id': 'ver_1',
-    })
-    monkeypatch.setattr(cli.command_journal, 'operation_id_for', lambda *a: 'op_1')
-    monkeypatch.setattr(cli.command_journal, 'forget', lambda *a: None)
-    monkeypatch.setattr(cli, 'check_publish_size', lambda *a, **k: None)
+    monkeypatch.setenv('REVISO_STATE_DIR', str(tmp_path / 'state'))
     args = cli.build_parser().parse_args(
         ['publish', str(deck), '--title', 'Same title', *argv_extra])
     args.func(args)
@@ -76,6 +71,6 @@ def test_human_output_warns_on_stderr(tmp_path, monkeypatch, capsys):
 
 
 def test_warning_still_reads_sensibly_when_the_server_omits_a_title():
-    message = cli._duplicate_title_warning({'document_id': 'doc_old'})
+    message = _duplicate_title_warning({'document_id': 'doc_old'})
     assert 'already has this title' in message
     assert 'doc_old' in message

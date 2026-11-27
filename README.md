@@ -121,10 +121,10 @@ client only; it grants no rights to the service or its server software. See
 [VISIBILITY.md](VISIBILITY.md) for the boundary this repository holds, and
 [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
-Publish a presentation with its explicit kind so the server validates and renders it as slides:
+Publish an HTML presentation directly. The CLI recognizes a `div` with the `hr-deck` class at the root and uploads its embedded images:
 
 ```bash
-reviso publish presentation.html --workspace-id <workspace-id> --kind html_deck --deck-contract-version html-deck/1
+reviso publish presentation.html --workspace-id <workspace-id>
 ```
 
-Ordinary HTML keeps `--kind document` (the default); deck markup without `html_deck` is rejected by the server.
+Ordinary HTML and Markdown publish as documents. You can also set the kind explicitly with `--kind html_deck` or `--kind document`.
