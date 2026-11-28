@@ -134,3 +134,14 @@ def test_validate_accepts_one_quota_target():
     from reviso_cli.cli import build_parser
     with pytest.raises(SystemExit):
         build_parser().parse_args(["deck", "validate", "a.html", "--workspace-id", "ws", "--document-id", "doc"])
+
+
+def test_inline_summary_shows_the_inline_count_and_bounds_from_partial_checks(capsys):
+    from reviso_cli.cli.deck import _print_usage
+    _print_usage({"image_mode": "inline", "embedded_image_references": 41,
+                  "image_references_at_least": 241, "resource_checks_skipped": True,
+                  "inline_limits": {"max_data_uri_count": 40}})
+    output = capsys.readouterr().out
+    assert "41 embedded image references (inline resource limit 40)" in output
+    assert "at least 241 image references" in output
+    assert "unknown unique uploads" in output

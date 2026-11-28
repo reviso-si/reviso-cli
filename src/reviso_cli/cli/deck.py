@@ -105,14 +105,7 @@ def _print_result(result: dict, *, json_output: bool, path: str) -> None:
     suffix = f" in {elapsed} ms" if elapsed is not None else ""
     print(f"{path}: {status}{suffix}")
     if usage := result.get("usage"):
-        limits = usage["limits"]
-        enforced = {True: "enforced", False: "disabled", None: "target not selected"}
-        print(f"  {usage['image_references']} image references "
-              f"(limit {limits['image_references']}); "
-              f"{usage['unique_uploads']} unique uploads ({usage['upload_bytes']} bytes)")
-        hosted = usage.get("hosted_image_bytes")
-        print(f"  Hosted image bytes: {hosted if hosted is not None else 'unknown'} "
-              f"(limit {limits['hosted_image_bytes']}); quotas {enforced[usage['quota_enforced']]}")
+        _print_usage(usage)
     for diagnostic in result.get("diagnostics") or []:
         code = diagnostic.get("code", "")
         message = diagnostic.get("message", "")
@@ -121,6 +114,27 @@ def _print_result(result: dict, *, json_output: bool, path: str) -> None:
         print(f"  [{code}] {where}{message}")
         if hint:
             print(f"    fix: {hint}")
+
+
+def _print_usage(usage: dict) -> None:
+    def show(key, values):
+        value = values.get(key)
+        return "unknown" if value is None else str(value)
+
+    limits = usage.get("limits", {})
+    if usage.get("image_mode") == "inline":
+        inline = usage.get("inline_limits", {})
+        print(f"  {show('embedded_image_references', usage)} embedded image references "
+              f"(inline resource limit {show('max_data_uri_count', inline)})")
+    references = show("image_references", usage)
+    if references == "unknown" and usage.get("image_references_at_least") is not None:
+        references = f"at least {usage['image_references_at_least']}"
+    print(f"  {references} image references "
+          f"(limit {show('image_references', limits)}); "
+          f"{show('unique_uploads', usage)} unique uploads ({show('upload_bytes', usage)} bytes)")
+    enforced = {True: "enforced", False: "disabled", None: "target not selected"}
+    print(f"  Hosted image bytes: {show('hosted_image_bytes', usage)} "
+          f"(limit {show('hosted_image_bytes', limits)}); quotas {enforced[usage.get('quota_enforced')]}")
 
 
 def _where(diagnostic: dict) -> str:
