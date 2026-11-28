@@ -9,6 +9,7 @@ from .dsh_credentials import (
     EXPIRES_REF,
     SERVER_REF,
     TOKEN_REF,
+    WORKSPACE_REF,
     dsh_credential_path,
     dsh_expires_at,
     dsh_token_expired,
@@ -44,23 +45,23 @@ def dsh_server() -> str:
         return ""
 
 
-def dsh_token(server: str) -> str:
-    """Token from the DSH host file, usable only on its paired origin.
-
-    The host stores one connection's refs together; when the file records no
-    origin the token pairs with the hosted default, mirroring the host's own
-    fallback. It is never handed to a different origin, and an expired token
-    resolves to '' so a dead credential is never sent.
-    """
+def dsh_connection(server: str) -> tuple[str, str]:
+    """Read the token and workspace together from the same DSH connection."""
     refs = read_dsh_refs()
     token = refs.get(TOKEN_REF, "")
     if not token or dsh_token_expired(refs):
-        return ""
+        return "", ""
     try:
         paired = server_origin(refs.get(SERVER_REF) or DEFAULT_SERVER_URL)
     except ValueError:
-        return ""
-    return token if server.rstrip("/") == paired else ""
+        return "", ""
+    if server.rstrip("/") != paired:
+        return "", ""
+    return token, refs.get(WORKSPACE_REF, "")
+
+
+def dsh_token(server: str) -> str:
+    return dsh_connection(server)[0]
 
 
 def _fail_expired_dsh(server: str) -> None:
@@ -82,32 +83,34 @@ def _fail_expired_dsh(server: str) -> None:
 
 
 def access_token(server: str, legacy: dict) -> str:
+    return access_credential(server, legacy)[0]
+
+
+def access_credential(server: str, legacy: dict) -> tuple[str, str]:
     explicit = os.environ.get("REVISO_AUTOMATION_KEY")
     if explicit:
-        return explicit
+        return explicit, ""
     server = server.rstrip("/")
     if server not in read_credentials().get("servers", {}):
-        token = legacy_token(legacy, server) or dsh_token(server)
-        if not token:
-            _fail_expired_dsh(server)
-        return token
+        return legacy_token(legacy, server), ""
     with credential_lock():
         data = read_credentials()
         entry = data.get("servers", {}).get(server, {})
         if entry.get("credential_source") == "dsh":
-            token = dsh_token(server)
+            token, workspace = dsh_connection(server)
             if not token:
+                _fail_expired_dsh(server)
                 raise OAuthFailure("login_required", server=server)
-            return token
+            return token, workspace
         if entry.get("reauth_required"):
             raise OAuthFailure("login_required", server=server)
         token = entry.get("access_token", "")
         if not entry.get("refresh_token"):
             if entry.get("expires_at") and time.time() >= entry["expires_at"]:
                 raise OAuthFailure("login_required", server=server)
-            return token
+            return token, ""
         if time.time() < entry.get("expires_at", 0) - 60:
-            return token
+            return token, ""
         # Persist the in-flight state before sending a single-use credential.
         # After a crash/ambiguous timeout, login again instead of replaying it.
         entry["reauth_required"] = True
@@ -126,7 +129,7 @@ def access_token(server: str, legacy: dict) -> str:
         entry.update(token_fields(payload, require_refresh=True))
         entry.pop("reauth_required", None)
         write_credentials(data)
-        return entry["access_token"]
+        return entry["access_token"], ""
 
 
 def token_fields(payload: dict, *, require_refresh: bool = True) -> dict:

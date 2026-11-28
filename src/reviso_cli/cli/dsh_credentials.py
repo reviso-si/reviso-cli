@@ -2,10 +2,8 @@
 
 The DSH host stores its Reviso connection as refs in
 $DSH_HOME/.credentials.yaml (fallback ~/.dsh), under a top-level refs
-mapping. This module is a read-only last-resort source for the CLI: the
-host owns the file and its real YAML shape, so anything unreadable,
-unsafe, or unexpected yields an empty result and the CLI fails as it did
-before.
+mapping. The CLI uses these refs to offer a handoff and to read a DSH
+connection after the user selects it.
 """
 import math
 import os
@@ -112,10 +110,6 @@ def dsh_token_expired(refs: dict[str, str], now: float | None = None) -> bool:
     if expires is None:
         return False
     return (time.time() if now is None else now) >= expires
-
-
-def dsh_workspace() -> str:
-    return read_dsh_refs().get(WORKSPACE_REF, "")
 
 
 def _scalar(value: str) -> str:

@@ -15,8 +15,7 @@ from ..paths import config_path, packet_path, read_json, write_json
 from ..scope import resolve_agent_create_scope
 from .doctor import doctor_report, print_doctor
 from .auth import AuthenticatedClient, auth_command
-from .credentials import access_token, selected_server
-from .dsh_credentials import dsh_workspace
+from .credentials import access_credential, access_token, selected_server
 from .oauth_http import server_origin
 from .deck import add_deck
 from .publish import add_publish, publish_document
@@ -167,10 +166,10 @@ def cmd_packet(args: argparse.Namespace) -> None:
 
 def _workspace_scope(explicit: str = "", parent_id: str = ""):
     cfg = _load_config()
-    key = _automation_key(cfg)
+    key, workspace = access_credential(_server_url(), cfg)
     return resolve_agent_create_scope(
         explicit_workspace_id=explicit, explicit_parent_id=parent_id,
-        config=cfg, dsh_workspace_id=dsh_workspace(),
+        config=cfg, dsh_workspace_id=workspace,
         has_automation_key=bool(key))
 
 

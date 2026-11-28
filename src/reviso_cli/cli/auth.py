@@ -90,7 +90,7 @@ def _status(server, legacy, explicit=""):
         state = "login required" if entry["expires_at"] <= time.time() else "OAuth saved; server has no refresh support"
     elif (entry and entry.get("access_token")) or (entry is None and legacy_token(legacy, server)):
         state = "saved key (not checked with server)"
-    elif available_dsh and (entry is None or entry.get("credential_source") == "dsh"):
+    elif available_dsh and entry and entry.get("credential_source") == "dsh":
         state = "DSH connection (not checked with server)"
     else:
         state = "not logged in"

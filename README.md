@@ -44,8 +44,9 @@ reviso update "$DOCUMENT_ID" revised.md \
 When an agent is already connected, the CLI can still need its own login. Run
 `reviso auth login --server https://reviso.work`, approve Reviso CLI in the
 browser, then run `reviso workspaces --json`. For another server, use the exact
-command printed by `reviso auth status`. When status offers a DSH connection, run its printed `--from-dsh` command to
-select it. The CLI reads that connection from DSH on each use.
+command printed by `reviso auth status`. To authorize the CLI to use an existing
+DSH connection, run the printed `--from-dsh` command. The CLI then reads the
+token and workspace for that server from DSH on each use, until you log out.
 Keep the CLI running and open the login URL in a browser on the same computer.
 `reviso auth status` shows the selected server and login state without credentials;
 `reviso auth logout` removes that server's saved login. Revoke the connection in
