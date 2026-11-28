@@ -74,6 +74,18 @@ def test_only_img_src_data_uris_are_rewritten():
     assert "/api/documents/doc_1/assets/ast_1" in out
 
 
+def test_real_src_spans_survive_quoted_attributes_and_character_references():
+    uri = f"data:image/png;base64,{PNG}"
+    alt = f"""figure > a; src='{uri}'"""
+    raw = uri.replace(":", "&#58;")
+    prefix = f'<!-- <img src="{uri}"> -->\n<section><img data-src="{uri}" alt="{alt}" '
+    body = prefix + f"SRC='  {raw}  ' width=40 height=20></section>"
+    image, = find_images(body)
+    assert image.decoded == base64.b64decode(PNG)
+    url = "/api/documents/doc_1/assets/ast_1"
+    assert rewrite(body, [(image, url)]) == prefix + f"SRC='{url}' width=40 height=20></section>"
+
+
 def test_supported_image_over_upload_limit_is_actionable():
     oversized = base64.b64encode(b"x" * (5 * 1024 * 1024 + 1)).decode()
     with pytest.raises(ValueError, match="maximum upload image size"):

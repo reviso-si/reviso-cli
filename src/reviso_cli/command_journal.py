@@ -133,6 +133,24 @@ def operation_id_for(command: str, parts: list[str]) -> str:
     return reserve(command, parts)["operation_id"]
 
 
+def deck_parts(command: str, parts: list[str], server: str) -> list[str]:
+    # Finish commands journaled by older releases under their original key.
+    with _locked():
+        if fingerprint(command, parts) in _load():
+            return parts
+    return [*parts, "server", server]
+
+
+def remember_upload(key: str, operation_id: str, digest: str, url: str) -> None:
+    """Keep acknowledged uploads for a retry of the same in-flight write."""
+    with _locked():
+        journal = _load()
+        entry = journal.get(key)
+        if entry and entry["operation_id"] == operation_id:
+            entry["request"]["reusable_assets"][digest] = url
+            _atomic_write(_journal_path(), journal)
+
+
 def forget(command: str, parts: list[str]) -> None:
     """Drop the journal entry after a confirmed clean commit."""
     fp = fingerprint(command, parts)

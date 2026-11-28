@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import sys
@@ -10,11 +9,12 @@ from html import escape
 from pathlib import Path
 
 from .. import command_journal
-from ..client import RevisoClient, publish_request_body
-from ..deck_assets import asset_request, find_images, payload_summary, rewrite
+from ..client import publish_request_body, update_request_body
+from ..deck_assets import find_images, payload_summary
 from ..errors import ValidationError
 from ..local import write_mapping
-from .deck import declared_deck_version
+from .deck import declared_deck_version, validate_before_upload
+from .deck_images import upload_images
 from .preflight import check_publish_size
 from .versions import format_file_arg
 
@@ -44,28 +44,12 @@ def add_publish(sub, handler):
     pub.set_defaults(func=handler)
 
 
-def _upload_embedded_images(client: RevisoClient, *, document_id: str,
-                            content: str, path: Path, op: str, images) -> str:
-    uploads = []
-    for index, image in enumerate(images):
-        digest = hashlib.sha256(image.decoded).hexdigest()[:24]
-        extension = image.mime.split("/", 1)[1].replace("jpeg", "jpg")
-        uploaded = client.upload_image(
-            document_id,
-            **asset_request(
-                image,
-                file_name=f"{path.stem}-{index + 1}.{extension}",
-                operation_id=f"{op}-asset-{index}-{digest}"[:199],
-            ),
-        )
-        url = str(uploaded.get("url") or "")
-        if not url:
-            raise RuntimeError("image upload returned no asset URL")
-        uploads.append((image, url))
-    return rewrite(content, uploads)
-
-
-def _publish_deck(client, path, content, title, description, scope, options, images, op):
+def _publish_deck(client, path, content, title, description, scope, options, images, parts, json_output):
+    version = options["deck_contract_version"]
+    entry = command_journal.reserve(
+        "publish", parts, resolve=lambda: validate_before_upload(
+            client, path, content, version, workspace_id=scope.workspace_id, json_output=json_output))
+    op = entry["operation_id"]
     draft = ('<div class="hr-deck" data-aspect-ratio="16:9" '
              'data-contract-version="html-deck/1">'
              '<section class="hr-slide" data-slide-id="s01">'
@@ -78,11 +62,12 @@ def _publish_deck(client, path, content, title, description, scope, options, ima
     base = created.get("version_id")
     if not document_id or not base:
         raise RuntimeError("draft create returned no document/version id")
-    final = _upload_embedded_images(client, document_id=document_id, content=content,
-                                    path=path, op=op, images=images)
+    final = upload_images(client, document_id, content, path, images, entry,
+                          command_journal.fingerprint("publish", parts))
+    final_options = {"operation_id": f"{op}-final", "deck_contract_version": version}
+    check_publish_size(update_request_body(final, base, description, "html", **final_options))
     result = client.update(document_id, final, base, description, source_format="html",
-                           operation_id=f"{op}-final"[:199],
-                           deck_contract_version=options["deck_contract_version"])
+                           **final_options)
     return {**result, "document_id": document_id,
             "workspace_id": result.get("workspace_id", created.get("workspace_id", scope.workspace_id)),
             "review_url": result.get("review_url") or created.get("review_url", "")}
@@ -101,7 +86,6 @@ def publish_document(args, client_factory, resolve_scope):
     parts = [title, content, fmt, args.description or "", scope.workspace_id, scope.parent_id]
     if options:
         parts.extend([args.kind or "", args.deck_contract_version or "", source_kind or "", session or ""])
-    op = command_journal.operation_id_for("publish", parts)
     if args.dry_run:
         print(json.dumps(payload_summary(content), indent=2, sort_keys=True))
         return
@@ -112,10 +96,14 @@ def publish_document(args, client_factory, resolve_scope):
         options.setdefault("deck_contract_version", version or "html-deck/1")
     is_deck = fmt == "html" and options.get("document_kind") == "html_deck"
     images = find_images(content) if is_deck and not args.no_upload_images else []
+    if is_deck and args.no_upload_images:
+        parts.append("--no-upload-images")
     client = client_factory()
     if images:
-        result = _publish_deck(client, path, content, title, args.description, scope, options, images, op)
+        parts = command_journal.deck_parts("publish", parts, client.url)
+        result = _publish_deck(client, path, content, title, args.description, scope, options, images, parts, args.json)
     else:
+        op = command_journal.operation_id_for("publish", parts)
         check_publish_size(publish_request_body(
             title, content, fmt, args.description, scope.workspace_id,
             scope.parent_id, operation_id=op, **options))

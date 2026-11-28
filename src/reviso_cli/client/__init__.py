@@ -3,67 +3,10 @@ from __future__ import annotations
 
 from urllib.parse import urlencode
 
+from .bodies import deck_validation_body, publish_request_body, update_request_body
 from .collab import CollabClientMixin
 from .http import request_json
 from .participation import ParticipationClientMixin
-
-
-def publish_request_body(title: str, content: str,
-                         source_format: str = "markdown",
-                         description: str = "Initial draft",
-                         workspace_id: str = "",
-                         parent_id: str = "",
-                         operation_id: str | None = None,
-                         background: list[dict] | None = None,
-                         document_kind: str | None = None,
-                         deck_contract_version: str | None = None,
-                         source_kind: str | None = None,
-                         source_session_id: str | None = None) -> dict:
-    # The exact JSON body a publish sends. Callers that need to reason about
-    # the request before it is sent (the CLI size preflight) build this same
-    # object instead of re-deriving it.
-    body = {"title": title, "content": content,
-            "source_format": source_format,
-            "description": description,
-            "workspace_id": workspace_id,
-            "parent_id": parent_id}
-    if operation_id is not None:
-        body["operation_id"] = operation_id
-    if background is not None:
-        body["background"] = background
-    if document_kind is not None:
-        body["document_kind"] = document_kind
-    if deck_contract_version is not None:
-        body["deck_contract_version"] = deck_contract_version
-    if source_kind is not None:
-        body["source_kind"] = source_kind
-    if source_session_id is not None:
-        body["source_session_id"] = source_session_id
-    return body
-
-
-def update_request_body(content: str, base_version_id: str, description: str,
-                        source_format: str | None = None,
-                        agent_name: str = "Agent",
-                        operation_id: str | None = None,
-                        background: list[dict] | None = None,
-                        document_kind: str | None = None,
-                        deck_contract_version: str | None = None) -> dict:
-    # The exact JSON body an agent-update sends. Callers that need to reason
-    # about the request before it is sent (the CLI size preflight) build this
-    # same object instead of re-deriving it.
-    body = {"content": content, "base_version_id": base_version_id,
-            "description": description, "source_format": source_format,
-            "agent_name": agent_name}
-    if operation_id is not None:
-        body["operation_id"] = operation_id
-    if background is not None:
-        body["background"] = background
-    if document_kind is not None:
-        body["document_kind"] = document_kind
-    if deck_contract_version is not None:
-        body["deck_contract_version"] = deck_contract_version
-    return body
 
 
 class RevisoClient(CollabClientMixin, ParticipationClientMixin):
@@ -88,20 +31,15 @@ class RevisoClient(CollabClientMixin, ParticipationClientMixin):
         return self._request("GET", "/version")
     def validate_deck(self, content: str, *, source_format: str = "html",
                       document_kind: str = "html_deck",
-                      deck_contract_version: str = "html-deck/1") -> dict:
-        """Ask the server whether this deck would pass the write-time gate.
-
-        The route is side-effect free: it creates no document or version. A
-        rejected deck comes back as ``status: "fail"`` with the same
-        diagnostics a failing publish would print, which is the whole point --
-        an author should not have to create garbage to learn what is wrong.
-        """
-        return self._request("POST", "/api/decks/validate", body={
-            "content": content,
-            "source_format": source_format,
-            "document_kind": document_kind,
-            "deck_contract_version": deck_contract_version,
-        })
+                      deck_contract_version: str = "html-deck/1",
+                      image_mode: str = "upload", workspace_id: str = "",
+                      document_id: str = "") -> dict:
+        """Validate original images and deck layout before a write."""
+        body = deck_validation_body(
+            content, source_format=source_format, document_kind=document_kind,
+            deck_contract_version=deck_contract_version, image_mode=image_mode,
+            workspace_id=workspace_id, document_id=document_id)
+        return self._request("POST", "/api/decks/validate", body=body)
     def publish(self, title: str, content: str,
                 source_format: str = "markdown",
                 description: str = "Initial draft",

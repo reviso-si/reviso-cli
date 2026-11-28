@@ -17,9 +17,10 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv('REVISO_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'config'))
     fake = Mock()
-    fake.publish.return_value = {'document_id': 'doc_1', 'version_id': 'v1',
+    fake.validate_deck.return_value = {"status": "pass"}
+    fake.publish.return_value = {'document_id': 'doc_0123456789ab', 'version_id': 'v1',
                                  'review_url': 'https://reviso.work/documents/1'}
-    fake.upload_image.return_value = {'url': '/api/documents/doc_1/assets/ast_1'}
+    fake.upload_image.return_value = {'url': '/api/documents/doc_0123456789ab/assets/ast_0123456789ab'}
     fake.update.return_value = {'version_id': 'v2'}
     monkeypatch.setattr(cli, '_client', lambda: fake)
     return fake
@@ -38,7 +39,7 @@ def test_publish_infers_deck_for_both_create_paths(client, tmp_path, extra, sour
     if upload:
         client.upload_image.assert_called_once()
         final = client.update.call_args.args
-        assert final[1] == source.replace('data:image/png;base64,AAAA', '/api/documents/doc_1/assets/ast_1')
+        assert final[1] == source.replace('data:image/png;base64,AAAA', '/api/documents/doc_0123456789ab/assets/ast_0123456789ab')
         assert final[2] == 'v1'
     else:
         assert args[1] == source

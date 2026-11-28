@@ -126,10 +126,22 @@ client only; it grants no rights to the service or its server software. See
 [VISIBILITY.md](VISIBILITY.md) for the boundary this repository holds, and
 [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
-Publish an HTML presentation directly. The CLI recognizes a `div` with the `hr-deck` class at the root and uploads its embedded images:
+## HTML presentations
+
+The CLI recognizes a `div` with the `hr-deck` class at the root. Check the original HTML and images against the target workspace's limits, then publish the same file.
 
 ```bash
+reviso deck validate presentation.html --workspace-id "$REVISO_WORKSPACE_ID"
 reviso publish presentation.html --workspace-id "$REVISO_WORKSPACE_ID"
 ```
+
+Publish checks embedded images before creating the draft and uploads each distinct image once. To revise the same link, use the document ID and the version you reviewed. The CLI reuses matching images already in that document.
+
+```bash
+reviso deck validate presentation.html --document-id "$DOCUMENT_ID"
+reviso update "$DOCUMENT_ID" presentation.html --description "Revise charts" --base-version-id "$BASE_VERSION_ID"
+```
+
+Use `--no-upload-images` on validate, publish, and update to keep original images inline. Standalone validation creates no document or assets. Add `--json` to see the measurements and per-slide diagnostics.
 
 Ordinary HTML and Markdown publish as documents. You can also set the kind explicitly with `--kind html_deck` or `--kind document`.

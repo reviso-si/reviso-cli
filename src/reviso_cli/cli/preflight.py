@@ -22,13 +22,14 @@ def max_publish_json_bytes(env: dict | None = None) -> int:
     return limit if limit > 0 else MAX_PUBLISH_JSON_BYTES
 
 
-def check_publish_size(body: dict, env: dict | None = None) -> None:
+def check_publish_size(body: dict, env: dict | None = None, *, action="publish") -> None:
     """Reject a request body larger than the server's JSON ceiling."""
     limit = max_publish_json_bytes(env)
     size = len(json.dumps(body).encode("utf-8"))
     if size <= limit:
         return
     raise ValidationError(
-        f"publish payload is {size / MB:.1f} MB, over the {limit / MB:.1f} MB "
+        f"{action} payload is {size} bytes ({size / MB:.1f} MB), over the "
+        f"{limit} byte ({limit / MB:.1f} MB) "
         "limit set by REVISO_MAX_PUBLISH_JSON_BYTES. Reduce embedded images or "
         "reference uploaded assets instead of inlining them.")

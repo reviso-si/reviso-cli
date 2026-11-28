@@ -25,6 +25,8 @@ class _Client:
 
 class _Args:
     def __init__(self, file, client, json_output=False):
+        self.workspace_id = self.document_id = ""
+        self.no_upload_images = False
         self.file = str(file)
         self.client_factory = lambda: client
         self.json = json_output
@@ -111,3 +113,24 @@ def test_parser_exposes_deck_validate():
     assert args.cmd == 'deck'
     assert args.deck_cmd == 'validate'
     assert args.json is True
+
+
+def test_standalone_reports_measurements_and_target_quota_state(tmp_path, capsys):
+    from reviso_cli.cli.deck import cmd_deck_validate
+    path = tmp_path / "report.html"
+    path.write_text(DECK)
+    usage = {"image_references": 51, "unique_uploads": 2, "upload_bytes": 107,
+             "hosted_image_bytes": None, "quota_enforced": None,
+             "limits": {"image_references": 240, "hosted_image_bytes": 31457280}}
+    cmd_deck_validate(_Args(path, _Client({"status": "pass", "usage": usage})))
+    output = capsys.readouterr().out
+    assert "51 image references (limit 240)" in output
+    assert "2 unique uploads (107 bytes)" in output
+    assert "unknown (limit 31457280)" in output
+    assert "target not selected" in output
+
+
+def test_validate_accepts_one_quota_target():
+    from reviso_cli.cli import build_parser
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["deck", "validate", "a.html", "--workspace-id", "ws", "--document-id", "doc"])

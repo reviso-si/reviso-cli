@@ -10,7 +10,9 @@ import json
 from html.parser import HTMLParser
 from pathlib import Path
 
+from ..client.bodies import deck_validation_body
 from ..errors import ValidationError
+from .preflight import check_publish_size
 
 DEFAULT_CONTRACT_VERSION = "html-deck/1"
 
@@ -69,13 +71,29 @@ def read_deck(path: str) -> tuple[str, str]:
 
 def cmd_deck_validate(args) -> None:
     content, version = read_deck(args.file)
-    result = args.client_factory().validate_deck(
-        content, deck_contract_version=version)
+    result = _validate(args.client_factory(), content, version,
+                       workspace_id=args.workspace_id, document_id=args.document_id,
+                       image_mode="inline" if args.no_upload_images else "upload")
     _print_result(result, json_output=args.json, path=args.file)
     # A failed validation is a real answer, not a crash: exit non-zero so a
     # script or CI step can gate on it, without an exception traceback.
     if result.get("status") != "pass":
         raise SystemExit(1)
+
+
+def _validate(client, content, version, **options) -> dict:
+    options["deck_contract_version"] = version
+    check_publish_size(deck_validation_body(content, **options), action="deck validation")
+    return client.validate_deck(content, **options)
+
+
+def validate_before_upload(client, path, content, version, *, json_output=False, **scope) -> dict:
+    result = _validate(client, content, version, **scope)
+    if result.get("status") != "pass":
+        _print_result(result, json_output=json_output, path=str(path))
+        raise SystemExit(1)
+    return {"asset_stem": path.stem,
+            "reusable_assets": (result.get("usage") or {}).get("reusable_assets", {})}
 
 
 def _print_result(result: dict, *, json_output: bool, path: str) -> None:
@@ -86,6 +104,15 @@ def _print_result(result: dict, *, json_output: bool, path: str) -> None:
     elapsed = result.get("elapsed_ms")
     suffix = f" in {elapsed} ms" if elapsed is not None else ""
     print(f"{path}: {status}{suffix}")
+    if usage := result.get("usage"):
+        limits = usage["limits"]
+        enforced = {True: "enforced", False: "disabled", None: "target not selected"}
+        print(f"  {usage['image_references']} image references "
+              f"(limit {limits['image_references']}); "
+              f"{usage['unique_uploads']} unique uploads ({usage['upload_bytes']} bytes)")
+        hosted = usage.get("hosted_image_bytes")
+        print(f"  Hosted image bytes: {hosted if hosted is not None else 'unknown'} "
+              f"(limit {limits['hosted_image_bytes']}); quotas {enforced[usage['quota_enforced']]}")
     for diagnostic in result.get("diagnostics") or []:
         code = diagnostic.get("code", "")
         message = diagnostic.get("message", "")
@@ -113,6 +140,11 @@ def add_deck(sub, client_factory) -> None:
     validate = deck_sub.add_parser(
         "validate", help="Check a deck against the server contract without publishing.")
     validate.add_argument("file")
+    target = validate.add_mutually_exclusive_group()
+    target.add_argument("--workspace-id", default="", help="Check quotas for a new deck in this workspace.")
+    target.add_argument("--document-id", default="", help="Check quotas and existing images for a revision.")
+    validate.add_argument("--no-upload-images", action="store_true",
+                          help="Validate with images kept inline.")
     validate.add_argument("--json", action="store_true",
                           help="Print the full server result as JSON.")
     validate.set_defaults(func=cmd_deck_validate, client_factory=client_factory)

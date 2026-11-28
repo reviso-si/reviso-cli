@@ -8,6 +8,9 @@ from pathlib import Path
 
 from .. import command_journal
 from ..client import update_request_body
+from ..deck_assets import find_images
+from .deck import declared_deck_version, validate_before_upload
+from .deck_images import upload_images
 from .preflight import check_publish_size
 
 
@@ -38,27 +41,31 @@ def cmd_update(args: argparse.Namespace) -> None:
     client = args.client_factory()
     content = path.read_text()
     fmt = format_file_arg(args, path)
-    # Reject a missing/exclusive base before journal reservation; force-latest
-    # resolves once inside reserve() and that concrete base is replayed on retry.
     _base_choice(args)
-    # Journal key is USER inputs only -- NOT the dynamically resolved latest, so
-    # a rerun after a lost response does not drift onto the version the first run
-    # just committed. The concrete base resolved on first run is replayed via the
-    # stored request, keeping operation_id + base_version_id in lockstep (P1c).
+    version = declared_deck_version(content) if fmt == "html" else None
     parts = [args.document_id, content, args.description or "", fmt,
              args.agent_name or "", args.base_version_id or ""]
+    if version and args.no_upload_images:
+        parts.append("--no-upload-images")
+    images = find_images(content) if version and not args.no_upload_images else []
+    if images:
+        parts = command_journal.deck_parts("update", parts, client.url)
 
     def resolve() -> dict:
-        return {"base_version_id": _base_version(args, client)}
+        request = {"base_version_id": _base_version(args, client)}
+        if images:
+            request.update(validate_before_upload(
+                client, path, content, version, document_id=args.document_id))
+        return request
 
     entry = command_journal.reserve("update", parts, resolve=resolve)
     op = entry["operation_id"]
     base = entry["request"]["base_version_id"]
-    # Same ceiling as publish: an oversized deck is rejected here, before the
-    # body leaves the machine. Built from the shared client builder so the
-    # measured bytes are exactly what client.update sends.
+    if images and "reusable_assets" in entry["request"]:
+        content = upload_images(client, args.document_id, content, path, images, entry,
+                                command_journal.fingerprint("update", parts))
     check_publish_size(update_request_body(
-        content, base, args.description, fmt, args.agent_name, operation_id=op))
+        content, base, args.description, fmt, args.agent_name, operation_id=op), action="update")
     result = client.update(args.document_id, content, base,
                            args.description, fmt,
                            args.agent_name, operation_id=op)
@@ -99,6 +106,8 @@ def add_version_commands(sub: argparse._SubParsersAction, client_factory) -> Non
     upd.add_argument("--base-version-id", help="Version the update was based on (required for CAS).")
     upd.add_argument("--force-latest", action="store_true", help="Explicitly read the latest version and allow last-writer-wins.")
     upd.add_argument("--format", choices=["markdown", "md", "html"])
+    upd.add_argument("--no-upload-images", action="store_true",
+                     help="Keep embedded deck images inline.")
     upd.add_argument("--agent-name", default="Agent")
     upd.set_defaults(func=cmd_update, client_factory=client_factory)
     vers = sub.add_parser("versions")
