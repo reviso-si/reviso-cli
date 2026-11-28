@@ -17,6 +17,8 @@ from .preflight import check_publish_size
 DEFAULT_CONTRACT_VERSION = "html-deck/1"
 
 class _DeckRoot(HTMLParser):
+    CDATA_CONTENT_ELEMENTS = ("script", "style", "textarea", "title")
+
     def __init__(self, require_div):
         super().__init__()
         self.require_div = require_div
@@ -24,6 +26,8 @@ class _DeckRoot(HTMLParser):
         self.ignored = []
 
     def handle_starttag(self, tag, attrs):
+        if self.ignored == ["head"] and tag not in {"base", "link", "meta", "title", "style", "script", "template", "noscript"}:
+            self.ignored.clear()
         if tag in {"head", "title", "style", "script", "template", "pre", "code", "textarea"}:
             self.ignored.append(tag)
         elif not self.ignored and self.version is None and (tag == "div" or not self.require_div):
@@ -38,7 +42,7 @@ class _DeckRoot(HTMLParser):
 
 
 def declared_deck_version(content: str, *, require_div: bool = True) -> str | None:
-    if "hr-deck" not in content:
+    if "hr-deck" not in content and "&" not in content:
         return None
     root = _DeckRoot(require_div)
     root.feed(content)

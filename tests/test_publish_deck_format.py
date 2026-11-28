@@ -61,3 +61,10 @@ def test_examples_publish_as_documents(client, tmp_path, ext, source):
     assert args[1] == source
     assert 'document_kind' not in options
     client.upload_image.assert_not_called()
+
+
+def test_deck_entities_and_omitted_head_ending(client, tmp_path):
+    path = tmp_path / "deck.html"
+    path.write_text("<head><title>Report</title><body>" + DECK.replace("hr-deck", "hr&#45;deck"))
+    cli.main(["publish", str(path), "--workspace-id", "ws"])
+    assert client.publish.call_args.kwargs["document_kind"] == "html_deck"
