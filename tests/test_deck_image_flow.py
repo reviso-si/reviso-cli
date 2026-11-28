@@ -170,3 +170,88 @@ def test_folder_preflight_uses_the_same_create_scope_including_the_default_works
     preflight, create = server.calls[2:4]
     assert preflight["body"]["workspace_id"] == create["body"]["workspace_id"] == ""
     assert preflight["body"]["parent_id"] == create["body"]["parent_id"] == "fld_test"
+
+
+def test_compact_uploads_keep_original_css_and_omit_repeated_bytes(source, server, monkeypatch):
+    data = png(23, 24)
+    encoded = base64.b64encode(data).decode()
+    uri = "data:image/png;base64," + encoded
+    css = f"""<style>/* url({uri}) */ .a::before{{content:"url({uri})"}} .a{{background:URL( '{uri}' )}}</style>"""
+    content = css + deck([data] * 2)
+    source.write_text(content)
+    publish(source)
+    checked, _, upload, final = server.calls
+    assert checked["manifest"] == "1"
+    body = checked["body"]
+    replacement = "reviso-asset:" + hashlib.sha256(data).hexdigest()
+    assert body["content"].count(replacement) == 3
+    assert body["content"].count(uri) == 2
+    assert list(body["embedded_assets"].values()) == [{"content_type": "image/png", "data_base64": encoded}]
+    assert body["original_source_bytes"] == len(content.encode())
+    assert upload["path"] == UPLOAD
+    assert final["body"]["content"] == body["content"].replace(replacement, URL)
+    monkeypatch.setenv("REVISO_MAX_PUBLISH_JSON_BYTES", "4000")
+    content = deck([data] * 4)
+    source.write_text(content)
+    cli.main(["deck", "validate", str(source), "--json"])
+    body = server.calls[-1]["body"]
+    assert len(json.dumps(body)) < 4000 < body["original_source_bytes"]
+    assert body["content"].count(replacement) == 4
+
+
+def test_overlapping_image_publish_shares_id_until_both_finish(source, server, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from reviso_cli.client import RevisoClient
+    slow, release = Event(), Event()
+    validate = RevisoClient.validate_deck
+
+    def delayed(client, *args, **kwargs):
+        if not slow.is_set():
+            slow.set()
+            assert release.wait(5)
+        return validate(client, *args, **kwargs)
+
+    monkeypatch.setattr(RevisoClient, "validate_deck", delayed)
+    source.write_text(deck([png(3, 5)]))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(publish, source)
+        assert slow.wait(5)
+        try:
+            publish(source)
+        finally:
+            release.set()
+        first.result(timeout=5)
+    publish(source)
+    first, replay, independent = [c["body"]["operation_id"] for c in server.calls if c["path"] == "/api/documents"]
+    assert first == replay != independent
+
+
+def test_inline_publish_resumes_legacy_journal(source, server):
+    from reviso_cli import command_journal
+
+    content = deck([png(1, 1)])
+    source.write_text(content)
+    old_parts = [source.name, content, "html", "Initial draft", "wsp_test", ""]
+    original = command_journal.operation_id_for("publish", old_parts)
+    cli.main(["publish", str(source), "--workspace-id", "wsp_test", "--no-upload-images"])
+    assert [(item["path"], item["body"]["operation_id"]) for item in server.calls] == [("/api/documents", original)]
+
+
+def test_previous_upload_plan_replays_exact_final_body_after_upgrade(source, server):
+    from reviso_cli import command_journal
+
+    pixel = png(1, 1)
+    uri = "data:image/png;base64," + base64.b64encode(pixel).decode()
+    css = f"<style>.chart{{background:url({uri})}}</style>"
+    content = css + deck([pixel, pixel])
+    source.write_text(content)
+    parts = [source.name, content, "html", "Initial draft", "wsp_test", "",
+             "server", f"http://127.0.0.1:{server.server_port}"]
+    previous = command_journal.reserve("publish", parts, resolve=lambda: {
+        "asset_stem": source.stem, "reusable_assets": {hashlib.sha256(pixel).hexdigest(): URL}})
+    publish(source)
+    draft, final = server.calls
+    assert draft["body"]["operation_id"] == previous["operation_id"]
+    assert final["body"]["content"] == css + deck([pixel, pixel]).replace(uri, URL)

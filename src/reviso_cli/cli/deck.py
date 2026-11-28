@@ -11,8 +11,9 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from ..client.bodies import deck_validation_body
+from ..deck_assets import compact_validation, find_images
 from ..errors import ValidationError
-from .preflight import check_publish_size
+from .preflight import check_publish_size, max_publish_json_bytes
 
 DEFAULT_CONTRACT_VERSION = "html-deck/1"
 
@@ -88,9 +89,21 @@ def cmd_deck_validate(args) -> None:
         raise SystemExit(1)
 
 
-def _validate(client, content, version, **options) -> dict:
+def _validate(client, content, version, *, images=None, **options) -> dict:
     options["deck_contract_version"] = version
-    check_publish_size(deck_validation_body(content, **options), action="deck validation")
+    if options.get("image_mode", "upload") == "upload":
+        if images is None:
+            try:
+                images = find_images(content)
+            except ValidationError:
+                # The server reports invalid input with the slide and contract diagnostic.
+                images = []
+        if images and (any(image.css for image in images)
+                       or len(json.dumps(deck_validation_body(content, **options))) > max_publish_json_bytes()):
+            options["original_source_bytes"] = len(content.encode("utf-8"))
+            content, options["embedded_assets"] = compact_validation(content, images)
+    check_publish_size(deck_validation_body(content, **options), action="deck validation",
+                       manifest="embedded_assets" in options)
     return client.validate_deck(content, **options)
 
 
@@ -99,7 +112,7 @@ def validate_before_upload(client, path, content, version, *, json_output=False,
     if result.get("status") != "pass":
         _print_result(result, json_output=json_output, path=str(path))
         raise SystemExit(1)
-    return {"asset_stem": path.stem,
+    return {"asset_sources": "html-css", "asset_stem": path.stem,
             "reusable_assets": (result.get("usage") or {}).get("reusable_assets", {})}
 
 

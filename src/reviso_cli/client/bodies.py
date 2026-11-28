@@ -62,10 +62,13 @@ def deck_validation_body(content: str, *, source_format: str = "html",
                          document_kind: str = "html_deck",
                          deck_contract_version: str = "html-deck/1",
                          image_mode: str = "upload", workspace_id: str | None = None,
-                         parent_id: str = "", document_id: str = "") -> dict:
+                         parent_id: str = "", document_id: str = "",
+                         embedded_assets: dict | None = None, original_source_bytes: int | None = None) -> dict:
     body = {"content": content, "source_format": source_format,
             "document_kind": document_kind, "deck_contract_version": deck_contract_version,
             "image_mode": image_mode}
+    if embedded_assets is not None:
+        body.update(embedded_assets=embedded_assets, original_source_bytes=original_source_bytes)
     if workspace_id is not None:
         body["workspace_id"] = workspace_id
     if parent_id:

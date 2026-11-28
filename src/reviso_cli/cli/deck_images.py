@@ -36,4 +36,4 @@ def upload_images(client, document_id, content, path, images, entry, journal_key
                 command_journal.remember_upload(journal_key, op, digest, url)
                 known[digest] = url
         uploads.append((image, url))
-    return rewrite(content, uploads)
+    return rewrite(content, uploads, images=images)

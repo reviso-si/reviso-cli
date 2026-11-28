@@ -18,7 +18,7 @@ newly-committed version and drift), and the concrete base the first run used mus
 be replayed verbatim -- otherwise the retry commits a fresh version instead of
 replaying.
 
-Entries are pruned once the caller confirms a clean commit via ``forget`` so the
+Entries are pruned once the last concurrent caller finishes successfully so the
 journal does not grow without bound; a still-present entry means "this operation
 may not have durably committed -- reuse it on retry."
 
@@ -133,12 +133,35 @@ def operation_id_for(command: str, parts: list[str]) -> str:
     return reserve(command, parts)["operation_id"]
 
 
-def deck_parts(command: str, parts: list[str], server: str) -> list[str]:
-    # Finish commands journaled by older releases under their original key.
+@contextmanager
+def operation(command: str, parts: list[str], *, older: list[str] | None = None):
+    """Retain the journal until all concurrently running copies finish."""
     with _locked():
-        if fingerprint(command, parts) in _load():
-            return parts
-    return [*parts, "server", server]
+        journal = _load()
+        if older is not None and fingerprint(command, parts) not in journal:
+            if fingerprint(command, older) in journal:
+                parts = older
+        key = fingerprint(command, parts)
+        path = local_dir() / (key + ".active")
+        lease = path.open("a")
+        fcntl.flock(lease, fcntl.LOCK_SH)
+    success = False
+    try:
+        yield parts
+        success = True
+    finally:
+        with _locked(), lease:
+            fcntl.flock(lease, fcntl.LOCK_UN)
+            try:
+                fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                pass  # Another command can still be resolving or replaying.
+            else:
+                if success:
+                    journal = _load()
+                    if journal.pop(key, None) is not None:
+                        _atomic_write(_journal_path(), journal)
+                path.unlink()
 
 
 def remember_upload(key: str, operation_id: str, digest: str, url: str) -> None:
@@ -148,13 +171,4 @@ def remember_upload(key: str, operation_id: str, digest: str, url: str) -> None:
         entry = journal.get(key)
         if entry and entry["operation_id"] == operation_id:
             entry["request"]["reusable_assets"][digest] = url
-            _atomic_write(_journal_path(), journal)
-
-
-def forget(command: str, parts: list[str]) -> None:
-    """Drop the journal entry after a confirmed clean commit."""
-    fp = fingerprint(command, parts)
-    with _locked():
-        journal = _load()
-        if journal.pop(fp, None) is not None:
             _atomic_write(_journal_path(), journal)

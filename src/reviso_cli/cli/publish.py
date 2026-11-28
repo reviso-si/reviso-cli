@@ -49,8 +49,13 @@ def _publish_deck(client, path, content, title, description, scope, options, ima
     entry = command_journal.reserve(
         "publish", parts, resolve=lambda: validate_before_upload(
             client, path, content, version, workspace_id=scope.workspace_id,
-            parent_id=scope.parent_id, json_output=json_output))
+            parent_id=scope.parent_id, json_output=json_output, images=images))
     op = entry["operation_id"]
+    if entry["request"].get("asset_sources") != "html-css":
+        images = find_images(content, legacy=True)
+        if not images:
+            return client.publish(title, content, "html", description, scope.workspace_id,
+                                  scope.parent_id, operation_id=op, **options)
     draft = ('<div class="hr-deck" data-aspect-ratio="16:9" '
              'data-contract-version="html-deck/1">'
              '<section class="hr-slide" data-slide-id="s01">'
@@ -97,21 +102,22 @@ def publish_document(args, client_factory, resolve_scope):
         options.setdefault("deck_contract_version", version or "html-deck/1")
     is_deck = fmt == "html" and options.get("document_kind") == "html_deck"
     images = find_images(content) if is_deck and not args.no_upload_images else []
-    if is_deck and args.no_upload_images:
-        parts.append("--no-upload-images")
     client = client_factory()
-    if images:
-        parts = command_journal.deck_parts("publish", parts, client.url)
-        result = _publish_deck(client, path, content, title, args.description, scope, options, images, parts, args.json)
-    else:
-        op = command_journal.operation_id_for("publish", parts)
-        check_publish_size(publish_request_body(
-            title, content, fmt, args.description, scope.workspace_id,
-            scope.parent_id, operation_id=op, **options))
-        result = client.publish(title, content, fmt, args.description, scope.workspace_id,
-                                scope.parent_id, operation_id=op, **options)
-    _print_result(args, path, result, scope)
-    command_journal.forget("publish", parts)
+    current = [*parts, "server", client.url] if images else parts
+    if is_deck and args.no_upload_images:
+        current = [*parts, "--no-upload-images"]
+    with command_journal.operation("publish", current, older=parts) as key_parts:
+        if images:
+            result = _publish_deck(client, path, content, title, args.description, scope,
+                                   options, images, key_parts, args.json)
+        else:
+            op = command_journal.operation_id_for("publish", key_parts)
+            check_publish_size(publish_request_body(
+                title, content, fmt, args.description, scope.workspace_id,
+                scope.parent_id, operation_id=op, **options))
+            result = client.publish(title, content, fmt, args.description, scope.workspace_id,
+                                    scope.parent_id, operation_id=op, **options)
+        _print_result(args, path, result, scope)
 
 
 def _print_result(args, path, result, scope):

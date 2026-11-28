@@ -11,6 +11,7 @@ from ..errors import ValidationError
 # deployment with a different limit can tune the CLI to match.
 MAX_PUBLISH_JSON_BYTES = 37748736
 MB = 1024 * 1024
+MANIFEST_ALLOWANCE = 40 * MB + 64 * 1024
 
 
 def max_publish_json_bytes(env: dict | None = None) -> int:
@@ -22,9 +23,9 @@ def max_publish_json_bytes(env: dict | None = None) -> int:
     return limit if limit > 0 else MAX_PUBLISH_JSON_BYTES
 
 
-def check_publish_size(body: dict, env: dict | None = None, *, action="publish") -> None:
+def check_publish_size(body: dict, env: dict | None = None, *, action="publish", manifest=False) -> None:
     """Reject a request body larger than the server's JSON ceiling."""
-    limit = max_publish_json_bytes(env)
+    limit = max_publish_json_bytes(env) + (MANIFEST_ALLOWANCE if manifest else 0)
     size = len(json.dumps(body).encode("utf-8"))
     if size <= limit:
         return

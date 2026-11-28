@@ -30,6 +30,8 @@ def request_json(base_url: str, key: str | None, method: str, path: str, *,
     req = urllib.request.Request(
         f"{base_url}{path}", data=data,
         headers=_headers(data, key, guest_id, guest_token), method=method)
+    if path == "/api/decks/validate" and body and "embedded_assets" in body:
+        req.add_header("X-Reviso-Deck-Manifest", "1")
     if source in ("stdio", "hosted_mcp", "python_client"):
         req.add_header("X-Reviso-Client", source)
     try:

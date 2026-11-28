@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import re
 from dataclasses import dataclass
 from html import unescape
@@ -24,6 +25,12 @@ _DATA_URI = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _ASSET_URL = re.compile(r"/api/documents/[^/\s]+/assets/[^/\s]+\Z")
+# Consume comments and quoted strings as tokens so their example URLs stay literal.
+_CSS_TOKEN = re.compile(
+    r"""/\*[\s\S]*?(?:\*/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|"""
+    r"""(?<![\w-])url\(\s*(?:"(?P<double>[^"]*)"|'(?P<single>[^']*)'|(?P<bare>[^()\s"']+))\s*\)""",
+    re.IGNORECASE,
+)
 _MAX_DECODED = 5 * 1024 * 1024
 
 
@@ -35,13 +42,14 @@ class EmbeddedImage:
     start: int
     end: int
     raw_uri: str
+    css: bool = False
 
     @property
     def data_uri(self) -> str:
         return self.raw_uri
 
 
-def _decode_image(match: re.Match[str], position: int, raw_uri: str) -> EmbeddedImage:
+def _decode_image(match: re.Match[str], position: int, raw_uri: str, *, css=False) -> EmbeddedImage:
     mime = match.group(1).lower()
     encoded = match.group(2)
     try:
@@ -57,19 +65,28 @@ def _decode_image(match: re.Match[str], position: int, raw_uri: str) -> Embedded
             f"maximum upload image size is {_MAX_DECODED} bytes")
     return EmbeddedImage(
         mime=mime, encoded=encoded, decoded=decoded,
-        start=position, end=position + len(raw_uri), raw_uri=raw_uri,
+        start=position, end=position + len(raw_uri), raw_uri=raw_uri, css=css,
     )
 
 
 class _ImageSources(HTMLParser):
     CDATA_CONTENT_ELEMENTS = ("script", "style", "textarea", "title")
 
-    def __init__(self, content: str):
+    def __init__(self, content: str, *, legacy=False):
         super().__init__()
         self.images: list[EmbeddedImage] = []
+        self.in_style = False
+        self.legacy = legacy
+        self.examples = []
         self.line_offsets = [0, *(m.end() for m in re.finditer("\n", content))]
 
     def handle_starttag(self, tag, attrs):
+        if not self.legacy and tag in {"code", "pre", "template"}:
+            self.examples.append(tag)
+        if self.examples:
+            return
+        if tag == "style":
+            self.in_style = True
         if tag != "img":
             return
         text = self.get_starttag_text()
@@ -86,10 +103,27 @@ class _ImageSources(HTMLParser):
                     self.images.append(_decode_image(match, start, raw))
             break
 
+    def handle_endtag(self, tag):
+        if tag == "style":
+            self.in_style = False
+        if tag in self.examples:
+            while self.examples.pop() != tag:
+                pass
 
-def find_images(content: str) -> list[EmbeddedImage]:
+    def handle_data(self, css):
+        if not self.in_style or self.legacy:
+            return
+        line, col = self.getpos()
+        offset = self.line_offsets[line - 1] + col
+        for token in _CSS_TOKEN.finditer(css):
+            if token.lastgroup and (match := _DATA_URI.fullmatch(token[token.lastgroup])):
+                self.images.append(_decode_image(match, offset + token.start(token.lastgroup),
+                                                 token[token.lastgroup], css=True))
+
+
+def find_images(content: str, *, legacy=False) -> list[EmbeddedImage]:
     """Find uploadable img sources without reserializing the authored HTML."""
-    parser = _ImageSources(content)
+    parser = _ImageSources(content, legacy=legacy)
     parser.feed(content)
     parser.close()
     return parser.images
@@ -107,30 +141,42 @@ def payload_summary(content: str) -> dict:
     }
 
 
-def rewrite(content: str, uploads: list[tuple[EmbeddedImage, str]]) -> str:
+def rewrite(content: str, uploads: list[tuple[EmbeddedImage, str]], *, images=None) -> str:
     """Replace each extracted URI with its server-returned asset URL.
 
     Rewriting from the original spans avoids replacing identical image bytes
     globally and is strict about stale/mismatched preprocessing input.
     """
-    if len(uploads) != len(find_images(content)):
+    if len(uploads) != len(find_images(content) if images is None else images):
         raise ValueError("upload count does not match embedded image count")
-    pieces: list[str] = []
-    cursor = 0
-    previous_end = -1
-    for image, url in uploads:
-        if image.start < previous_end or image.start < 0 or image.end < image.start:
-            raise ValueError("embedded image positions overlap")
-        if image.raw_uri != content[image.start:image.end]:
-            raise ValueError("embedded image positions changed during upload")
+    for _, url in uploads:
         if not isinstance(url, str) or not _ASSET_URL.fullmatch(url):
             raise ValueError("upload returned an invalid asset URL")
-        pieces.append(content[cursor:image.start])
-        pieces.append(url)
+    return _replace(content, uploads)
+
+
+def _replace(content, replacements):
+    pieces = []
+    cursor = 0
+    for image, url in replacements:
+        if image.start < cursor or image.raw_uri != content[image.start:image.end]:
+            raise ValueError("embedded image positions changed during upload")
+        pieces.extend((content[cursor:image.start], url))
         cursor = image.end
-        previous_end = image.end
     pieces.append(content[cursor:])
     return "".join(pieces)
+
+
+def compact_validation(content, images):
+    assets = {}
+    replacements = []
+    for image in images:
+        digest = hashlib.sha256(image.decoded).hexdigest()
+        if digest in assets and assets[digest]["content_type"] != image.mime:
+            raise ValidationError("The same embedded image declares different MIME types")
+        assets.setdefault(digest, {"content_type": image.mime, "data_base64": image.encoded})
+        replacements.append((image, "reviso-asset:" + digest))
+    return _replace(content, replacements), assets
 
 
 def asset_request(image: EmbeddedImage, *, file_name: str,

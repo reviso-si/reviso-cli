@@ -17,6 +17,8 @@ class _Recorder(BaseHTTPRequestHandler):
             "path": self.path,
             "authorization": self.headers.get("Authorization"),
             "body": json.loads(raw) if raw else None,
+            **({"manifest": self.headers["X-Reviso-Deck-Manifest"]}
+               if "X-Reviso-Deck-Manifest" in self.headers else {}),
         })
         route = server.routes.get(  # type: ignore[attr-defined]
             self.path, server.routes[DEFAULT])

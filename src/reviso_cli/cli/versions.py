@@ -48,30 +48,30 @@ def cmd_update(args: argparse.Namespace) -> None:
     if version and args.no_upload_images:
         parts.append("--no-upload-images")
     images = find_images(content) if version and not args.no_upload_images else []
-    if images:
-        parts = command_journal.deck_parts("update", parts, client.url)
+    current = [*parts, "server", client.url] if images else parts
 
     def resolve() -> dict:
         request = {"base_version_id": _base_version(args, client)}
         if images:
             request.update(validate_before_upload(
-                client, path, content, version, document_id=args.document_id))
+                client, path, content, version, document_id=args.document_id, images=images))
         return request
 
-    entry = command_journal.reserve("update", parts, resolve=resolve)
-    op = entry["operation_id"]
-    base = entry["request"]["base_version_id"]
-    if images and "reusable_assets" in entry["request"]:
-        content = upload_images(client, args.document_id, content, path, images, entry,
-                                command_journal.fingerprint("update", parts))
-    check_publish_size(update_request_body(
-        content, base, args.description, fmt, args.agent_name, operation_id=op), action="update")
-    result = client.update(args.document_id, content, base,
-                           args.description, fmt,
-                           args.agent_name, operation_id=op)
-    print(json.dumps(result, indent=2, sort_keys=True))
-    # Forget only after the local output step succeeded (see cmd_publish).
-    command_journal.forget("update", parts)
+    with command_journal.operation("update", current, older=parts) as key_parts:
+        entry = command_journal.reserve("update", key_parts, resolve=resolve)
+        op = entry["operation_id"]
+        base = entry["request"]["base_version_id"]
+        if images and "reusable_assets" in entry["request"]:
+            if entry["request"].get("asset_sources") != "html-css":
+                images = find_images(content, legacy=True)
+            content = upload_images(client, args.document_id, content, path, images, entry,
+                                    command_journal.fingerprint("update", key_parts))
+        check_publish_size(update_request_body(
+            content, base, args.description, fmt, args.agent_name, operation_id=op), action="update")
+        result = client.update(args.document_id, content, base,
+                               args.description, fmt,
+                               args.agent_name, operation_id=op)
+        print(json.dumps(result, indent=2, sort_keys=True))
 
 
 def cmd_versions(args: argparse.Namespace) -> None:
