@@ -70,9 +70,12 @@ def read_deck(path: str) -> tuple[str, str]:
 
 
 def cmd_deck_validate(args) -> None:
+    if args.document_id and args.parent_id:
+        raise ValidationError("--parent-id applies to a new document and cannot be combined with --document-id")
     content, version = read_deck(args.file)
+    workspace_id = args.workspace_id if not args.parent_id else args.workspace_id or ""
     result = _validate(args.client_factory(), content, version,
-                       workspace_id=args.workspace_id, document_id=args.document_id,
+                       workspace_id=workspace_id, parent_id=args.parent_id, document_id=args.document_id,
                        image_mode="inline" if args.no_upload_images else "upload")
     _print_result(result, json_output=args.json, path=args.file)
     # A failed validation is a real answer, not a crash: exit non-zero so a
@@ -155,8 +158,9 @@ def add_deck(sub, client_factory) -> None:
         "validate", help="Check a deck against the server contract without publishing.")
     validate.add_argument("file")
     target = validate.add_mutually_exclusive_group()
-    target.add_argument("--workspace-id", default="", help="Check quotas for a new deck in this workspace.")
+    target.add_argument("--workspace-id", help="Check quotas for a new deck in this workspace.")
     target.add_argument("--document-id", default="", help="Check quotas and existing images for a revision.")
+    validate.add_argument("--parent-id", default="", help="Check a new deck inside this folder.")
     validate.add_argument("--no-upload-images", action="store_true",
                           help="Validate with images kept inline.")
     validate.add_argument("--json", action="store_true",

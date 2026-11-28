@@ -25,7 +25,8 @@ class _Client:
 
 class _Args:
     def __init__(self, file, client, json_output=False):
-        self.workspace_id = self.document_id = ""
+        self.workspace_id = None
+        self.parent_id = self.document_id = ""
         self.no_upload_images = False
         self.file = str(file)
         self.client_factory = lambda: client

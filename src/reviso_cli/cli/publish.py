@@ -48,7 +48,8 @@ def _publish_deck(client, path, content, title, description, scope, options, ima
     version = options["deck_contract_version"]
     entry = command_journal.reserve(
         "publish", parts, resolve=lambda: validate_before_upload(
-            client, path, content, version, workspace_id=scope.workspace_id, json_output=json_output))
+            client, path, content, version, workspace_id=scope.workspace_id,
+            parent_id=scope.parent_id, json_output=json_output))
     op = entry["operation_id"]
     draft = ('<div class="hr-deck" data-aspect-ratio="16:9" '
              'data-contract-version="html-deck/1">'

@@ -49,8 +49,10 @@ def source(server, monkeypatch, tmp_path):
     monkeypatch.setenv("REVISO_SERVER", origin)
     monkeypatch.setenv("REVISO_AUTOMATION_KEY", "test-local")
     monkeypatch.setenv("REVISO_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "dsh"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.delenv("DSH_SESSION_ID", raising=False)
+    monkeypatch.delenv("REVISO_WORKSPACE_ID", raising=False)
     server.routes.update({
         VALIDATE: ok({"status": "pass"}), UPLOAD: ok({"url": URL}),
         "/api/documents": ok({"document_id": DOC, "version_id": BASE,
@@ -155,3 +157,16 @@ def test_inline_mode_and_an_ordinary_article_keep_the_original_source(source, se
     update(source, "--base-version-id", BASE)
     assert [call["path"] for call in server.calls] == [VALIDATE, WRITE, WRITE]
     assert server.calls[-1]["body"]["content"] == article
+
+
+def test_folder_preflight_uses_the_same_create_scope_including_the_default_workspace(source, server):
+    source.write_text(deck([png(3, 5)]))
+    cli.main(["deck", "validate", str(source), "--json"])
+    assert "workspace_id" not in server.calls[-1]["body"]
+    cli.main(["deck", "validate", str(source), "--workspace-id", "wsp_test", "--parent-id", "fld_test", "--json"])
+    assert server.calls[-1]["body"]["workspace_id"] == "wsp_test"
+    assert server.calls[-1]["body"]["parent_id"] == "fld_test"
+    cli.main(["publish", str(source), "--parent-id", "fld_test"])
+    preflight, create = server.calls[2:4]
+    assert preflight["body"]["workspace_id"] == create["body"]["workspace_id"] == ""
+    assert preflight["body"]["parent_id"] == create["body"]["parent_id"] == "fld_test"

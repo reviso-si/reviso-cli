@@ -32,13 +32,13 @@ class RevisoClient(CollabClientMixin, ParticipationClientMixin):
     def validate_deck(self, content: str, *, source_format: str = "html",
                       document_kind: str = "html_deck",
                       deck_contract_version: str = "html-deck/1",
-                      image_mode: str = "upload", workspace_id: str = "",
-                      document_id: str = "") -> dict:
+                      image_mode: str = "upload", workspace_id: str | None = None,
+                      parent_id: str = "", document_id: str = "") -> dict:
         """Validate original images and deck layout before a write."""
         body = deck_validation_body(
             content, source_format=source_format, document_kind=document_kind,
             deck_contract_version=deck_contract_version, image_mode=image_mode,
-            workspace_id=workspace_id, document_id=document_id)
+            workspace_id=workspace_id, parent_id=parent_id, document_id=document_id)
         return self._request("POST", "/api/decks/validate", body=body)
     def publish(self, title: str, content: str,
                 source_format: str = "markdown",
