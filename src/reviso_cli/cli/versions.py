@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 from pathlib import Path
 
 from .. import command_journal
@@ -18,8 +19,9 @@ def _base_choice(args: argparse.Namespace) -> str:
             "--base-version-id and --force-latest are mutually exclusive")
     if not explicit and not force_latest:
         raise SystemExit(
-            "--base-version-id is required for this write. Use the base_version_id "
-            "from the `reviso packet` file whose document_content you reviewed. Use "
+            "--base-version-id is required for this write. Use the base_version_id saved "
+            "with the document_content you reviewed. Before editing, read the file printed "
+            f"by `reviso packet {shlex.quote(args.document_id)} --format json`. Use "
             "--force-latest only when last-writer-wins is intentional.")
     return explicit
 
@@ -88,7 +90,9 @@ def cmd_rollback(args: argparse.Namespace) -> None:
 
 
 def add_version_commands(sub: argparse._SubParsersAction, client_factory) -> None:
-    upd = sub.add_parser("update")
+    upd = sub.add_parser("update", help="Revise an existing document.",
+                         description="Revise an existing document. Pass --base-version-id "
+                                     "from the packet you edited, or explicitly choose --force-latest.")
     upd.add_argument("document_id")
     upd.add_argument("file")
     upd.add_argument("--description", required=True)

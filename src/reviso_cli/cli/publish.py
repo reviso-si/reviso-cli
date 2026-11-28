@@ -22,10 +22,9 @@ from .versions import format_file_arg
 def add_publish(sub, handler):
     pub = sub.add_parser(
         "publish",
-        help="Create a NEW document. Use `document update` to change an existing one.",
-        description="Create a new document. This always creates; it never "
-                    "updates a document with the same title. To modify an "
-                    "existing document use `reviso document update`.")
+        help="Create a new document. For revisions, see `reviso update --help`.",
+        description="Publish a new document, even when the title already exists. "
+                    "To revise the original document, see `reviso update --help`.")
     pub.add_argument("file")
     pub.add_argument("--title")
     pub.add_argument("--format", choices=["markdown", "md", "html"])

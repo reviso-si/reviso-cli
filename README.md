@@ -27,17 +27,16 @@ reviso auth login --server https://reviso.work
 # opens a browser for consent; use --no-browser to open the URL yourself
 reviso doctor --json
 
-reviso publish draft.md --title "Q3 launch plan" --description "Initial draft"
-# prints the document URL
 reviso publish draft.md --title "Q3 launch plan" --json
-# prints document_id, version_id, workspace_id, and review_url
+# Save document_id as DOCUMENT_ID and share the returned review_url.
 
-reviso documents --json                 # find the document id
-reviso packet doc_abc123 --format json  # open the printed file and edit its document_content
+reviso packet "$DOCUMENT_ID" --format json
+# Open the printed file. Save base_version_id as BASE_VERSION_ID in your shell
+# and edit a copy of document_content in revised.md.
 
-reviso update doc_abc123 revised.md \
+reviso update "$DOCUMENT_ID" revised.md \
   --description "Address reviewer feedback" \
-  --base-version-id "$base_version_id"  # saved from that packet
+  --base-version-id "$BASE_VERSION_ID"
 ```
 
 ## Browser login
@@ -67,11 +66,11 @@ Open the file printed by `packet`, save its `base_version_id`, and edit a copy
 of its `document_content`. Keep them together through submission.
 
 ```bash
-reviso packet <document_id> --format json
-reviso update <document_id> file --description "..." --base-version-id "$base_version_id"
+reviso packet "$DOCUMENT_ID" --format json
+reviso update "$DOCUMENT_ID" revised.md --description "Address feedback" --base-version-id "$BASE_VERSION_ID"
 # For a rollback, first review the current body and save its base_version_id.
-reviso rollback <document_id> <target_version_id> \
-  --description "..." --base-version-id "$base_version_id"
+reviso rollback "$DOCUMENT_ID" "$TARGET_VERSION_ID" \
+  --description "Restore the reviewed draft" --base-version-id "$BASE_VERSION_ID"
 ```
 
 If a write is rejected as a conflict, re-read and re-apply your change on top of
@@ -84,7 +83,8 @@ with `--base-version-id`.
 | Group | Commands |
 | --- | --- |
 | Connection | `auth`, `doctor`, `health`, `ready`, `version` |
-| Documents | `publish`, `open`, `status`, `documents`, `search`, `packet` |
+| Documents | `publish`, `open`, `status`, `documents`, `search`, `packet`, `document archive`, `document restore` |
+| Presentations | `deck validate` |
 | Revisions | `versions`, `diff`, `update`, `rollback` |
 | Reviewers | `invite`, `guest`, `comment`, `reply`, `resolve` |
 | Data | `export`, `import`, `workspaces` |
@@ -110,7 +110,7 @@ Publishing from an agent runtime binds provenance automatically when the runtime
 exposes `DSH_SESSION_ID`. You can pass an explicit pair instead:
 
 ```bash
-reviso publish draft.md --source-kind dsh --source-session-id <session_id>
+reviso publish draft.md --source-kind dsh --source-session-id "$DSH_SESSION_ID"
 ```
 
 `--source-kind` and `--source-session-id` must be supplied together. Use
@@ -129,7 +129,7 @@ client only; it grants no rights to the service or its server software. See
 Publish an HTML presentation directly. The CLI recognizes a `div` with the `hr-deck` class at the root and uploads its embedded images:
 
 ```bash
-reviso publish presentation.html --workspace-id <workspace-id>
+reviso publish presentation.html --workspace-id "$REVISO_WORKSPACE_ID"
 ```
 
 Ordinary HTML and Markdown publish as documents. You can also set the kind explicitly with `--kind html_deck` or `--kind document`.
